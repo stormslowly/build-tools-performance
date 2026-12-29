@@ -1,3 +1,4 @@
+import { traceWatcher } from './watcher-trace.mjs';
 import assert from 'node:assert/strict';
 
 export function watcherOptions(watcher) {
@@ -9,6 +10,7 @@ export function watcherOptions(watcher) {
     plugins: [{
       apply(compiler) {
         let verified = false;
+        let ready = false;
         compiler.hooks.watchRun.tap('CheckWatcher', () => {
           if (verified) return;
           const implementation = compiler.watchFileSystem.constructor.name;
@@ -18,10 +20,14 @@ export function watcherOptions(watcher) {
           assert.equal(implementation, nativeWatcher ? 'NativeWatchFileSystem' : 'NodeWatchFileSystem');
           assert.equal(aggregateTimeout, 0);
           console.log('Verified watcher', { version, implementation, aggregateTimeout });
+          traceWatcher(compiler);
           verified = true;
         });
         compiler.hooks.done.tap('CheckWatcher', (stats) => {
-          if (verified && !stats.hasErrors()) console.log('Watcher benchmark ready');
+          if (verified && !ready && !stats.hasErrors()) {
+            ready = true;
+            console.log('Watcher benchmark ready');
+          }
         });
       },
     }],

@@ -6,6 +6,8 @@ import fse from 'fs-extra';
 import puppeteer from 'puppeteer';
 import { monitorProcess, runPhase } from './benchmark-utils.ts';
 import { median } from './memory.ts';
+import { observeUpdates, phasesForUpdate, readBuilds } from './hmr-trace.mjs';
+import { phaseTable } from './hmr-summary.mjs';
 import { caseName } from '../shared/constants.mjs';
 
 const { config } = await import(`../cases/${caseName}/benchmark-config.mjs`);
@@ -19,7 +21,8 @@ const files = [config.rootFile, config.leafFile].map((file, i) => {
 const output = path.resolve('results', caseName);
 mkdirSync(output, { recursive: true });
 
-async function measure(page) {
+async function measure(page, server) {
+  await page.evaluateOnNewDocument(observeUpdates);
   let navigated = false;
   page.on('pageerror', error => console.error(error));
   page.on('console', event => {
@@ -33,12 +36,16 @@ async function measure(page) {
     if (frame === page.mainFrame()) navigated = true;
   });
   const samples = [];
+  const traces = [];
+  await page.evaluate(() => window.takeHmrTrace());
   for (let i = 0; i < 10; i++) {
     const file = files[i % 2];
     const marker = `benchmark-hmr-cold-${i}`;
     const source = `${file.baseline}\nconsole.log("${marker}", Date.now());\n`;
+    const trace = { marker, file: file.name, module: i % 2 ? 'leaf' : 'root' };
     const duration = await runPhase(marker, 60000, signal => new Promise(resolve => {
       const started = Date.now();
+      trace.start = started;
       const onConsole = event => {
         const [name, time] = event.text().split(' ');
         if (name === marker && Number(time) >= started) resolve(Number(time) - started);
@@ -46,14 +53,25 @@ async function measure(page) {
       page.on('console', onConsole);
       signal.addEventListener('abort', () => page.off('console', onConsole), { once: true });
       writeFileSync(file.name, source);
+      trace.written = Date.now();
     }));
     if (navigated) throw new Error('Full page reload during HMR');
     samples.push(duration);
     await idle();
+    trace.executed = trace.start + duration;
+    trace.browser = await page.evaluate(() => window.takeHmrTrace());
+    trace.builds = readBuilds(server.output.stdout).filter(b => b.done >= trace.start);
+    try {
+      Object.assign(trace, phasesForUpdate(trace));
+    } catch (error) {
+      trace.error = error.message;
+      console.error('Unmatched trace', JSON.stringify(trace));
+    }
+    traces.push(trace);
   }
   const rootHmr = median(samples.filter((_, i) => i % 2 === 0));
   const leafHmr = median(samples.filter((_, i) => i % 2 === 1));
-  return { rootHmr, leafHmr, hmr: (rootHmr + leafHmr) / 2, samples };
+  return { rootHmr, leafHmr, hmr: (rootHmr + leafHmr) / 2, samples, traces };
 }
 
 async function session(browser, watcher) {
@@ -65,7 +83,8 @@ async function session(browser, watcher) {
     cwd, detached: true, stdio: ['ignore', 'pipe', 'pipe'],
     env: { ...process.env, BENCH_WATCHER: watcher, NO_COLOR: '1' },
   });
-  const { output, exited } = monitorProcess(child);
+  const server = monitorProcess(child);
+  const { output, exited } = server;
   const failed = exited.then(exit => { throw new Error(JSON.stringify(exit)); });
   try {
     await runPhase('dev server', 90000, async signal => {
@@ -74,7 +93,7 @@ async function session(browser, watcher) {
       }
     }, failed);
     console.log(output.stdout);
-    return await Promise.race([measure(await context.newPage()), failed]);
+    return await Promise.race([measure(await context.newPage(), server), failed]);
   } catch (error) {
     console.error(output.stdout, output.stderr);
     throw error;
@@ -94,7 +113,9 @@ try {
   for (let round = 0; round <= 6; round++) {
     for (const watcher of round % 2 ? watchers.toReversed() : watchers) {
       const result = { round, warmup: round === 0, watcher, ...await session(browser, watcher) };
-      console.log(result);
+      const { traces, ...timing } = result;
+      console.log(timing);
+      for (const t of traces) console.log(JSON.stringify({ round, watcher, ...t }));
       runs.push(result);
       writeFileSync(path.join(output, 'runs.json'), JSON.stringify(runs, null, 2));
     }
@@ -114,5 +135,6 @@ for (const watcher of watchers) {
   const values = ['rootHmr', 'leafHmr', 'hmr'].map(key => median(measured.map(r => r[key])));
   table.push(`| ${watcher} | ${values.join(' | ')} |`);
 }
+table.push(...phaseTable(runs));
 console.log(table.join('\n'));
 if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, table.join('\n') + '\n');
