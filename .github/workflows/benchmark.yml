@@ -25,7 +25,7 @@ concurrency:
 jobs:
   watcher-hmr:
     if: github.ref == 'refs/heads/bench/watcher-hmr'
-    runs-on: macos-26
+    runs-on: macos-26-intel
     timeout-minutes: 25
     env:
       NODE_OPTIONS: '--max-old-space-size=4096'
