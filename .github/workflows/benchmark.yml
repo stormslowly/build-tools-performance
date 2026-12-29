@@ -25,12 +25,12 @@ concurrency:
 jobs:
   watcher-hmr:
     if: github.ref == 'refs/heads/bench/watcher-hmr'
-    runs-on: macos-15
+    runs-on: ubuntu-24.04
     timeout-minutes: 25
     env:
       NODE_OPTIONS: '--max-old-space-size=4096'
       PUPPETEER_SKIP_DOWNLOAD: 'true'
-      PUPPETEER_EXECUTABLE_PATH: '/Applications/Google Chrome for Testing.app/Contents/MacOS/Google Chrome for Testing'
+      PUPPETEER_EXECUTABLE_PATH: '/usr/bin/google-chrome'
       CASE: ${{ matrix.case }}
     strategy:
       fail-fast: false
