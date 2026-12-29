@@ -25,7 +25,7 @@
     "@rsbuild/plugin-react": "^2.1.1",
     "@rsdoctor/rspack-plugin": "^1.6.5",
     "@rspack/cli": "2.4.0-rc.0",
-    "@rspack/core": "2.4.0-rc.0",
+    "@rspack/core": "npm:@rspack-canary/core@2.4.0-canary-8a416dfb-20261228172059",
     "@rspack/dev-server": "2.2.3",
     "@rspack/plugin-react-refresh": "^2.0.4",
     "@swc/core": "^1.16.31",

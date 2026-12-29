@@ -21,3 +21,4 @@ minimumReleaseAgeExclude:
   - '@parcel/*'
   - 'webpack'
   - 'parcel'
+  - '@rspack-canary/*'

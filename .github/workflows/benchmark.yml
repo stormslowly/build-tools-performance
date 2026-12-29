@@ -8,7 +8,7 @@ on:
       - 'assets/charts/**'
 
   push:
-    branches: [main]
+    branches: [main, bench/watcher-hmr]
     paths-ignore:
       - '**/*.md'
       - 'assets/charts/**'
@@ -23,7 +23,38 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  watcher-hmr:
+    if: github.ref == 'refs/heads/bench/watcher-hmr'
+    runs-on: macos-15
+    timeout-minutes: 25
+    env:
+      NODE_OPTIONS: '--max-old-space-size=4096'
+      PUPPETEER_SKIP_DOWNLOAD: 'true'
+      PUPPETEER_EXECUTABLE_PATH: '/Applications/Google Chrome for Testing.app/Contents/MacOS/Google Chrome for Testing'
+      CASE: ${{ matrix.case }}
+    strategy:
+      fail-fast: false
+      matrix:
+        case: [react-1k, react-5k, react-10k, react-dashboard]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        with:
+          node-version: 24.24.0
+          package-manager-cache: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - run: pnpm install --frozen-lockfile
+      - run: node scripts/watcher-hmr.mjs
+      - name: Upload HMR samples
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: watcher-hmr-${{ matrix.case }}
+          path: results/
+          if-no-files-found: error
+
   benchmark:
+    if: github.ref != 'refs/heads/bench/watcher-hmr'
     runs-on: ${{ matrix.os }}
     timeout-minutes: 90
     env:
