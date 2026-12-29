@@ -26,6 +26,15 @@ export function observeUpdates() {
   };
 }
 
+// The batch identifies a rebuild even if the independent invalid hook fires late.
+function invalidationOrder(build, file, start) {
+  if (build.invalid === undefined) return 'notObserved';
+  if (build.file !== file || build.invalid < start) return 'outsideEdit';
+  if (build.invalid > build.aggregated) return 'afterBatch';
+  if (build.invalid === build.aggregated) return 'sameMillisecond';
+  return 'beforeBatch';
+}
+
 export function phasesForUpdate({ file, start, written, executed, browser, builds }) {
   const matches = builds.filter(build =>
     build.changes?.includes(file) && build.aggregated >= start && build.done <= executed
@@ -34,19 +43,20 @@ export function phasesForUpdate({ file, start, written, executed, browser, build
   const hashes = new Set(matches.map(b => b.hash));
   assert.equal(hashes.size, matches.length, 'Duplicate rebuild hash');
   const { invalid, aggregated, watchRun, done, hash } = matches[0];
-  assert.equal(matches[0].file, file, 'Unexpected invalidation source');
+  const invalidation = invalidationOrder(matches[0], file, start);
+  const firstSignal = invalidation === 'beforeBatch' ? invalid : aggregated;
   const messages = browser.messages.filter(m => m.hash === hash);
   assert.ok(hash && messages.length === 1, 'Expected one notification for the build hash');
   const { received } = messages[0];
   const deliveries = browser.messages.filter(m => hashes.has(m.hash) && m.received <= executed);
   assert.ok(deliveries.length, 'No notification before module execution');
   const last = deliveries.at(-1).received;
-  const times = [start, invalid, aggregated, watchRun, done, received, last, executed];
+  const times = [start, firstSignal, aggregated, watchRun, done, received, last, executed];
   assert.ok(times.every(Number.isFinite), 'Missing HMR timestamp');
   assert.ok(times.every((t, i) => !i || t >= times[i - 1]), 'Out-of-order HMR timestamps');
   const phases = {
-    detect: invalid - start,
-    aggregate: aggregated - invalid,
+    detect: firstSignal - start,
+    aggregate: aggregated - firstSignal,
     prepare: watchRun - aggregated,
     compile: done - watchRun,
     notify: received - done,
@@ -62,7 +72,7 @@ export function phasesForUpdate({ file, start, written, executed, browser, build
         Math.min(...entries.map(r => r.startTime));
     }
   }
-  return { phases, detail, rebuilds: matches.length, notifications: deliveries.length };
+  return { phases, detail, invalidation, rebuilds: matches.length, notifications: deliveries.length };
 }
 
 export function readBuilds(stdout) {

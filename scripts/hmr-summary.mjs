@@ -39,10 +39,17 @@ export function phaseTable(runs) {
     const errors = traces.filter(t => t.error);
     assert.equal(errors.length, 0, `${watcher}: ${errors.length} unmatched updates, inspect runs.json`);
     const repeated = traces.filter(t => t.rebuilds > 1).length;
-    counts.push(`${watcher}: ${repeated}/${traces.length}`);
+    const orders = new Map();
+    for (const t of traces) orders.set(t.invalidation, (orders.get(t.invalidation) ?? 0) + 1);
+    const events = [...orders].map(([key, count]) => `${key}=${count}`).join(', ');
+    counts.push(`- ${watcher} — multiple builds: ${repeated}/${traces.length}. Invalidation: ${events}`);
     for (const { name, p50, p95, max, tailDelta } of summarizeUpdates(traces)) {
       lines.push(`| ${watcher} | ${name} | ${p50} | ${p95} | ${max} | ${tailDelta.toFixed(1)} |`);
     }
   }
-  return [...lines, '', 'Edits with multiple builds before execution: ' + counts.join(', ')];
+  return [
+    ...lines, '',
+    'Detect ends at the first matching invalidation or batch. Aggregate measures the remaining wait for the batch.',
+    '', ...counts,
+  ];
 }

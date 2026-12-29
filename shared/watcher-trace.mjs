@@ -6,6 +6,9 @@ export function traceWatcher(compiler) {
     trace.invalid = Date.now();
     trace.file = file;
   });
+  compiler.watchFileSystem.on('change', file => {
+    (trace.changesObserved ??= []).push({ file, at: Date.now() });
+  });
   compiler.watchFileSystem.on('aggregated', changes => {
     trace.aggregated = Date.now();
     trace.changes = [...changes];

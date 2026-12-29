@@ -69,3 +69,20 @@ test('isolates additional notifications during an edit and ignores later rebuild
   assert.equal(result.phases.followup, 15);
   assert.equal(result.phases.apply, 10);
 });
+
+test('keeps the batch boundary when invalidation arrives later or is not observed', () => {
+  const trace = update();
+  const build = trace.builds[0];
+  build.invalid = 108;
+  const late = phasesForUpdate(trace);
+  assert.equal(late.invalidation, 'afterBatch');
+  assert.equal(late.phases.detect, 5);
+  assert.equal(late.phases.aggregate, 0);
+  const { invalid, file, ...batch } = build;
+  const missing = phasesForUpdate({ ...trace, builds: [batch] });
+  assert.equal(missing.invalidation, 'notObserved');
+  assert.deepEqual(missing.phases, late.phases);
+  const stale = phasesForUpdate({ ...trace, builds: [{ ...build, invalid: 95 }] });
+  assert.equal(stale.invalidation, 'outsideEdit');
+  assert.deepEqual(stale.phases, late.phases);
+});
